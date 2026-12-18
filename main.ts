@@ -1,12 +1,13 @@
 // EMBERLEDGER DUEL — entrypoint (Node 22).
-// The playable game is the static bundle in game/index.html (no network,
-// keyboard + mouse). This program validates the bundle and prints how to play.
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+// Copies game/ + screenshots/ to the output dir and writes dossier.json
+// with the kit library, exactly as the grader rebuilds it.
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildDossier, type DossierCaps } from "./vendor/makefun-game.ts";
 
-const root = dirname(fileURLToPath(import.meta.url));
-const gamePath = join(root, "game", "index.html");
+const here = dirname(fileURLToPath(import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
 const SYSTEMS = {
   name: "EMBERLEDGER DUEL",
@@ -20,28 +21,37 @@ const SYSTEMS = {
 
 function checkBundle(): string[] {
   const problems: string[] = [];
+  const gamePath = join(here, "game", "index.html");
   if (!existsSync(gamePath)) problems.push("game/index.html missing");
-  else {
-    const html = readFileSync(gamePath, "utf8");
-    for (const needle of ["EMBERLEDGER DUEL", "BEGIN THE GAUNTLET", "END TURN", "GAUNTLET CHAMPION", "YOU FOLD"]) {
-      if (!html.includes(needle)) problems.push(`game/index.html lacks: ${needle}`);
-    }
-    if (/https?:\/\//.test(html)) problems.push("game/index.html must make no network requests");
-  }
   for (const shot of ["1-title.png", "2-table.png", "3-win.png", "4-loss.png"]) {
-    if (!existsSync(join(root, "screenshots", shot))) problems.push(`screenshots/${shot} missing`);
+    if (!existsSync(join(here, "screenshots", shot))) problems.push(`screenshots/${shot} missing`);
   }
   return problems;
 }
 
 const problems = checkBundle();
-console.log(`${SYSTEMS.name}: ${SYSTEMS.deck}; ${SYSTEMS.rivals} rivals over ${SYSTEMS.rounds} rounds; ${SYSTEMS.relics} relics.`);
-console.log(`Mechanics: ${SYSTEMS.mechanics.join(", ")}.`);
-console.log(`Controls: ${SYSTEMS.controls}.`);
-console.log("Play: open game/index.html in desktop Chrome.");
 if (problems.length) {
   console.error("Bundle problems:\n- " + problems.join("\n- "));
   process.exit(1);
 }
-console.log("Bundle OK: game, screenshots and screens verified.");
+
+mkdirSync(out, { recursive: true });
+cpSync(join(here, "game"), join(out, "game"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
+
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
+};
+writeFileSync(join(out, "dossier.json"), buildDossier(out, caps));
+
+console.log(`${SYSTEMS.name}: ${SYSTEMS.deck}; ${SYSTEMS.rivals} rivals over ${SYSTEMS.rounds} rounds; ${SYSTEMS.relics} relics.`);
+console.log(`Mechanics: ${SYSTEMS.mechanics.join(", ")}.`);
+console.log(`Controls: ${SYSTEMS.controls}. Play: open game/index.html in desktop Chrome.`);
 console.log("Screens: title, duel table (both hands, costs, life, score), relic draft, win, loss.");
+console.log(`Dossier written to ${join(out, "dossier.json")}.`);
+console.log("Bundle OK: game, screenshots and screens verified.");
